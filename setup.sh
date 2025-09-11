@@ -21,6 +21,20 @@ if [[ $EUID -ne 0 ]]; then
    exit 1
 fi
 
+# Check if Lua is available
+if [[ -z "$LUA_BIN_PATH" ]]; then
+   echo -e "${RED}Lua binary not found. Please install Lua first.${NC}"
+   exit 1
+fi
+
+# Detect network interface
+NETWORK_INTERFACE=$(ip route | grep default | awk '{print $5}' | head -n1)
+if [[ -z "$NETWORK_INTERFACE" ]]; then
+   echo -e "${YELLOW}Warning: Could not detect default network interface. Using eth0 as fallback.${NC}"
+   NETWORK_INTERFACE="eth0"
+fi
+echo -e "${GREEN}Using network interface: $NETWORK_INTERFACE${NC}"
+
 # Function to check and install a package
 check_and_install_package() {
     PACKAGE=$1
@@ -127,7 +141,9 @@ WantedBy=multi-user.target" > "$SERVICE_PATH"
     echo -e "${GREEN}Configuring network forwarding and firewall rules...${NC}"
     sysctl -w net.ipv4.ip_forward=1
     echo 1 > /proc/sys/net/ipv4/ip_forward
-    iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE
+    # Make IP forwarding persistent
+    echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
+    iptables -t nat -A POSTROUTING -o "$NETWORK_INTERFACE" -j MASQUERADE
     ufw allow 1723/tcp
     ufw allow proto 47
     ufw allow 500/udp

@@ -212,19 +212,52 @@ end
 
 function CandyPanel:getDashboardData()
     -- Get memory info from /proc/meminfo
-    local meminfo = io.popen("cat /proc/meminfo"):read("*a")
+    local meminfo_handle = io.popen("cat /proc/meminfo 2>/dev/null")
+    local meminfo = meminfo_handle and meminfo_handle:read("*a") or ""
+    if meminfo_handle then meminfo_handle:close() end
+    
     local total_mem = tonumber(meminfo:match("MemTotal:%s*(%d+)")) or 0
     local free_mem = tonumber(meminfo:match("MemFree:%s*(%d+)")) or 0
-    local used_mem = total_mem - free_mem
+    local available_mem = tonumber(meminfo:match("MemAvailable:%s*(%d+)")) or free_mem
+    local used_mem = total_mem - available_mem
     local mem_percent = total_mem > 0 and (used_mem / total_mem * 100) or 0
     
-    -- Get CPU usage (idle percentage)
-    local cpu_idle = io.popen("top -bn1 | grep 'Cpu(s)' | sed 's/.*, *\\([0-9.]*\\)%* id.*/\\1/'"):read("*n") or 100
-    local cpu_usage = 100 - cpu_idle
+    -- Get CPU usage (idle percentage) - improved method
+    local cpu_handle = io.popen("grep 'cpu ' /proc/stat 2>/dev/null")
+    local cpu_line = cpu_handle and cpu_handle:read("*l") or ""
+    if cpu_handle then cpu_handle:close() end
+    
+    local cpu_usage = 0
+    if cpu_line ~= "" then
+        local user, nice, system, idle = cpu_line:match("cpu%s+(%d+)%s+(%d+)%s+(%d+)%s+(%d+)")
+        if user and nice and system and idle then
+            local total = tonumber(user) + tonumber(nice) + tonumber(system) + tonumber(idle)
+            cpu_usage = total > 0 and ((total - tonumber(idle)) / total * 100) or 0
+        end
+    end
+    
+    -- Detect network interface dynamically
+    local interface_handle = io.popen("ip route | grep default | awk '{print $5}' | head -n1 2>/dev/null")
+    local network_interface = interface_handle and interface_handle:read("*l") or "eth0"
+    if interface_handle then interface_handle:close() end
+    
+    -- Get network stats
+    local net_download = 0
+    local net_upload = 0
+    local net_handle = io.popen("cat /proc/net/dev 2>/dev/null | grep " .. network_interface)
+    if net_handle then
+        local net_line = net_handle:read("*l")
+        if net_line then
+            local rx, tx = net_line:match("%S+:%s*(%d+)%s+%d+%s+%d+%s+%d+%s+%d+%s+%d+%s+%d+%s+%d+%s+(%d+)")
+            net_download = tonumber(rx) or 0
+            net_upload = tonumber(tx) or 0
+        end
+        net_handle:close()
+    end
     
     local data = {
-        clients = self.db:select('clients'),
-        settings = self.db:select('settings'),
+        clients = self.db:select('clients') or {},
+        settings = self.db:select('settings') or {},
         server_stats = {
             memory = {
                 total = total_mem,
@@ -233,8 +266,8 @@ function CandyPanel:getDashboardData()
             },
             cpu = cpu_usage,
             network = {
-                download = io.popen("cat /proc/net/dev | grep eth0 | awk '{print $2}'"):read("*n") or 0,
-                upload = io.popen("cat /proc/net/dev | grep eth0 | awk '{print $10}'"):read("*n") or 0
+                download = net_download,
+                upload = net_upload
             }
         }
     }

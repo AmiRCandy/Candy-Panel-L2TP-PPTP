@@ -162,12 +162,24 @@
                 clientsTableBody.innerHTML = '';
                 data.clients.forEach(client => {
                     const row = document.createElement('tr');
-                    const trafficInMB = (client.traffic / (1024 * 1024)).toFixed(2);
+                    // Fix traffic calculation - if traffic is already in bytes, convert to MB
+                    // If traffic is already in MB (small number), use as is
+                    let trafficInMB;
+                    if (client.traffic > 1024 * 1024) {
+                        // Likely in bytes, convert to MB
+                        trafficInMB = (client.traffic / (1024 * 1024)).toFixed(2);
+                    } else {
+                        // Likely already in MB or small value
+                        trafficInMB = parseFloat(client.traffic || 0).toFixed(2);
+                    }
+                    
                     const status = client.status ? 'Active' : 'Inactive';
+                    const expireDate = client.expire > 0 ? new Date(client.expire * 1000).toLocaleDateString() : 'Never';
+                    
                     row.innerHTML = `
                         <td>${client.username}</td>
-                        <td>${trafficInMB}</td>
-                        <td>${status}</td>
+                        <td>${trafficInMB} MB</td>
+                        <td><span class="badge ${client.status ? 'bg-success' : 'bg-secondary'}">${status}</span></td>
                         <td>
                             <button class="btn btn-sm btn-info edit-btn" data-username="${client.username}" data-password="${client.password}" data-traffic="${client.traffic}" data-expire="${client.expire}">Edit</button>
                             <button class="btn btn-sm btn-danger delete-btn" data-username="${client.username}">Delete</button>
@@ -229,19 +241,48 @@
 
         userForm.addEventListener('submit', async (e) => {
             e.preventDefault();
-            const username = document.getElementById('username').value;
+            const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;
             const traffic = document.getElementById('traffic').value;
             const expire = document.getElementById('expire').value;
             const action = actionInput.value;
+            
+            // Input validation
+            if (!username || username.length < 3) {
+                alert('Username must be at least 3 characters long');
+                return;
+            }
+            
+            if (!password || password.length < 4) {
+                alert('Password must be at least 4 characters long');
+                return;
+            }
+            
+            if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
+                alert('Username can only contain letters, numbers, underscores, and hyphens');
+                return;
+            }
+            
+            const trafficNum = parseInt(traffic);
+            const expireNum = parseInt(expire);
+            
+            if (isNaN(trafficNum) || trafficNum < 0) {
+                alert('Traffic must be a valid positive number');
+                return;
+            }
+            
+            if (isNaN(expireNum) || expireNum < 0) {
+                alert('Expiration must be a valid positive number (Unix timestamp)');
+                return;
+            }
             
             try {
                 const response = await axios.post('/user', {
                     action,
                     username,
                     password,
-                    traffic: parseInt(traffic),
-                    expire: parseInt(expire)
+                    traffic: trafficNum,
+                    expire: expireNum
                 });
                 alert(response.data.message);
                 userModal.hide();

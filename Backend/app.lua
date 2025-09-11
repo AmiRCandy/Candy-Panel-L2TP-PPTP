@@ -26,12 +26,27 @@ local function handle_json_request(self, handler)
 end
 
 app:get("/", function(self)
-    local f = io.open("../frontend/index.html", "r")
-    if not f then
-        return { status = 404, ["content-type"] = "text/plain", body = "File not found" }
+    -- Try multiple possible paths for the frontend file
+    local possible_paths = {
+        "../frontend/index.html",
+        "/var/www/candy-panel/frontend/index.html",
+        "./frontend/index.html"
+    }
+    
+    local content = nil
+    for _, path in ipairs(possible_paths) do
+        local f = io.open(path, "r")
+        if f then
+            content = f:read("*a")
+            f:close()
+            break
+        end
     end
-    local content = f:read("*a")
-    f:close()
+    
+    if not content then
+        return { status = 404, ["content-type"] = "text/plain", body = "Frontend file not found" }
+    end
+    
     return { ["content-type"] = "text/html", body = content }
 end)
 

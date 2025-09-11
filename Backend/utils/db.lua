@@ -6,32 +6,50 @@ DB.__index = DB
 function DB:new(file)
     local self = setmetatable({}, DB)
     self.conn = sqlite3.open(file)
-     self:query([[
-        CREATE TABLE IF NOT EXISTS clients (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE,
-            password TEXT,
-            traffic INTEGER NOT NULL,
-            used_traffic INTEGER DEFAULT 0,
-            expire INTEGER NOT NULL,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            status BOOLEAN DEFAULT TRUE,
-            ppp_iface TEXT DEFAULT 'NONE'
-        )
-    ]])
-
-    self:query([[
-        CREATE TABLE IF NOT EXISTS settings (
-            key TEXT,
-            value TEXT
-        )
-    ]])
-    if self:count('settings') == 0 then
-        self:insert('settings', { key = 'status', value = '1' })
-        self:insert('settings', { key = 'custom_endpoint', value = '192.168.1.1' })
-        self:insert('settings', { key = 'install', value = '0' })
-        self:insert('settings', { key = 'l2tp_psk', value = '0' })
+    
+    if not self.conn then
+        error("Failed to open database: " .. file)
     end
+    
+    -- Enable foreign keys
+    self.conn:exec("PRAGMA foreign_keys = ON")
+    
+    -- Create tables with better error handling
+    local success, err = pcall(function()
+        self:query([[
+            CREATE TABLE IF NOT EXISTS clients (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password TEXT NOT NULL,
+                traffic INTEGER DEFAULT 0,
+                used_traffic INTEGER DEFAULT 0,
+                expire INTEGER DEFAULT 0,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                status BOOLEAN DEFAULT TRUE,
+                ppp_iface TEXT DEFAULT 'NONE'
+            )
+        ]])
+
+        self:query([[
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+        ]])
+        
+        -- Initialize default settings if table is empty
+        if self:count('settings') == 0 then
+            self:insert('settings', { key = 'status', value = '1' })
+            self:insert('settings', { key = 'custom_endpoint', value = '192.168.1.1' })
+            self:insert('settings', { key = 'install', value = '0' })
+            self:insert('settings', { key = 'l2tp_psk', value = '0' })
+        end
+    end)
+    
+    if not success then
+        error("Failed to initialize database: " .. tostring(err))
+    end
+    
     return self
 end
 
